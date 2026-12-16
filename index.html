@@ -98,6 +98,17 @@ select.in{padding-right:38px;background-image:url("data:image/svg+xml,%3Csvg xml
 .now.calm .lbl{color:var(--mute)}
 .now .t{font-family:var(--display);font-weight:600;font-size:22px;line-height:1.15;margin-top:8px;letter-spacing:-.01em}
 .now .m{color:var(--mute);margin-top:4px;font-size:14px}
+.claude{margin-top:18px;border-radius:20px;padding:18px;background:var(--s1);border:1px solid var(--line)}
+.claude .lbl{color:var(--warm)}
+.claude .t{font-family:var(--display);font-weight:600;font-size:19px;line-height:1.2;margin-top:8px}
+.claude .m{color:var(--mute);margin-top:6px;font-size:14px;line-height:1.45}
+.claude details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.claude summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--mute);list-style:none}
+.claude summary::-webkit-details-marker{display:none}
+.claude ul{margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.45}
+.claude li{margin-top:6px}
+.claude .idee{color:var(--warm);font-size:13px;margin-top:2px}
+.claude.off .t{font-size:16px}
 .now .warn{margin-top:12px;font-size:13px;color:var(--warm);font-weight:600}
 .clock{font-family:var(--display);font-size:44px;font-weight:500;letter-spacing:-.02em;margin-top:6px;font-feature-settings:"tnum"}
 .tl{margin-top:26px}
@@ -449,6 +460,25 @@ const KEY='elyos.v2';
 let S=null;
 try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&r.v===2)S=r;}catch(e){}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+
+/* ---------------- CONNEXION CLAUDE ----------------
+   Claude écrit aujourdhui.json dans un dépôt GitHub PRIVÉ ; Elyos le lit.
+   La clé d'accès reste dans ce téléphone (localStorage), jamais dans le code. */
+const CKEY='elyos.claude';
+let C={repo:'',tok:'',data:null,at:0,err:''};
+try{const r=JSON.parse(localStorage.getItem(CKEY)||'null');if(r)C=Object.assign(C,r);}catch(e){}
+function saveC(){try{localStorage.setItem(CKEY,JSON.stringify(C));}catch(e){}}
+async function fetchClaude(force){
+  if(!C.repo||!C.tok)return false;
+  if(!force&&Date.now()-C.at<5*60000)return true;
+  try{
+    const r=await fetch('https://api.github.com/repos/'+C.repo+'/contents/aujourdhui.json?t='+Date.now(),{headers:{Authorization:'Bearer '+C.tok,Accept:'application/vnd.github.raw+json'},cache:'no-store'});
+    if(!r.ok){C.err=r.status===401?'Clé refusée':r.status===404?'Dépôt ou fichier introuvable':'Erreur '+r.status;saveC();if(S&&S.done&&U.tab==='jour'&&!$('sheet').innerHTML)render();return false;}
+    C.data=JSON.parse(await r.text());C.at=Date.now();C.err='';saveC();
+    if(S&&S.done&&U.tab==='jour'&&!$('sheet').innerHTML)render();
+    return true;
+  }catch(e){C.err='Hors ligne';saveC();return false;}
+}
 function fresh(){return {v:2,name:'',identity:'',work:null,blocks:[],goals:[],log:{},sport:{history:[],custom:[],active:null},counters:[],read:[],run:null,reviewed:'',lastOpen:'',created:dk(new Date())};}
 let seq=Date.now()%100000;
 const uid=p=>(p||'x')+(++seq).toString(36);
@@ -530,6 +560,8 @@ function renderJour(){
   h+='<h1>'+hi+(S.name?' '+esc(S.name):'')+'.</h1>';
   h+='<div class="prog"><div class="bar"><i style="width:'+Math.round(st.pct*100)+'%"></i></div><span class="num">'+st.done+' / '+st.tot+'</span></div>';
 
+  h+=claudeCard(key);
+
   // Bilan du dimanche
   const wk=dk(weekStart(now));
   if(dow(now)===6&&m>=17*60&&S.reviewed!==wk){
@@ -589,6 +621,32 @@ function nowCard(list,key,m){
   if(left.length)return '<div class="now calm"><div class="lbl">Il reste</div><div class="t">'+left.length+' bloc'+(left.length>1?'s':'')+' pas encore coché'+(left.length>1?'s':'')+'.</div><div class="m">Fait mais pas coché ? Coche-le. Sinon, il est encore temps pour '+esc(left[0].n.toLowerCase())+'.</div>'+warn+'</div>';
   if(!st.tot)return '<div class="now calm"><div class="lbl">Journée libre</div><div class="t">Rien de prévu.</div><div class="m">Profite, ou ajoute un bloc.</div></div>';
   return '<div class="now calm"><div class="lbl">Journée bouclée</div><div class="t">'+st.done+' sur '+st.tot+'. '+(st.pct>=1?'Rien à redire.':'C’est une journée tenue.')+'</div><div class="m">Demain, ta journée t’attend déjà.</div></div>';
+}
+function claudeCard(key){
+  if(!C.repo||!C.tok)return '';
+  const d=C.data;
+  if(!d||d.date!==key)return '<div class="claude off"><div class="lbl">De Claude</div><div class="t">Pas encore de tâche du jour.</div><div class="m">Écris « matin, énergie X/10, sommeil X h » à Claude.'+(C.err?' ('+esc(C.err)+')':'')+'</div></div>';
+  const t=d.tache||{};
+  let h='<div class="claude"><div class="lbl">La tâche du jour'+(d.energie!=null?' · énergie '+esc(String(d.energie))+'/10':'')+(d.sommeil!=null?' · '+esc(String(d.sommeil))+' h':'')+'</div>';
+  h+='<div class="t">'+esc(t.titre||'')+'</div>';
+  if(t.si)h+='<div class="m">'+esc(t.si)+'</div>';
+  if(d.mot)h+='<div class="m" style="color:var(--ink)">'+esc(d.mot)+'</div>';
+  const v=Array.isArray(d.veille)?d.veille:[];
+  if(v.length||d.idee){
+    h+='<details><summary>Veille du jour ›</summary><ul>';
+    v.forEach(x=>{h+='<li>'+esc(x.t||'')+(x.idee?'<div class="idee">'+esc(x.idee)+'</div>':'')+'</li>';});
+    h+='</ul>'+(d.idee?'<div class="m"><b>Idée à réutiliser :</b> '+esc(d.idee)+'</div>':'')+'</details>';
+  }
+  return h+'</div>';
+}
+function claudeSheet(){
+  let h='<div class="shd"><h2>Connexion Claude</h2><button class="x" data-act="close" aria-label="Fermer">✕</button></div>';
+  h+='<div class="m" style="color:var(--mute);font-size:14px">Claude dépose ta tâche du jour dans un dépôt GitHub privé. Elyos l’affiche dans Aujourd’hui. La clé reste sur ce téléphone.</div>';
+  h+='<div class="f"><label class="lbl" for="cR">Dépôt</label><input class="in" id="cR" placeholder="pseudo/elyos-donnees" value="'+esc(C.repo)+'" autocapitalize="off" autocorrect="off"></div>';
+  h+='<div class="f"><label class="lbl" for="cT">Clé d’accès (lecture seule)</label><input class="in" id="cT" type="password" placeholder="github_pat_…" value="'+esc(C.tok)+'" autocapitalize="off" autocorrect="off"></div>';
+  h+='<button class="btn full" data-act="clsave" style="margin-top:22px">Enregistrer et tester</button>';
+  if(C.repo||C.tok)h+='<button class="btn ghost full" data-act="cloff" style="margin-top:10px">Déconnecter</button>';
+  openSheet(h);
 }
 let runInt=null;
 function tickRun(){clearInterval(runInt);const f=()=>{const c=$('runclock');if(!c||!S.run){clearInterval(runInt);return;}c.textContent=mmss((Date.now()-S.run.start)/1000);};f();runInt=setInterval(f,1000);}
@@ -905,6 +963,7 @@ function renderMoi(){
   h+='<div class="sec"><div class="sechd"><h2>Réglages</h2></div>';
   h+='<button class="set-row" data-act="work"><span>Horaires de travail</span><span>'+(S.work?fmtT(S.work.s)+' → '+fmtT(S.work.e):'Aucun')+'</span></button>';
   h+='<button class="set-row" data-act="name"><span>Prénom</span><span>'+esc(S.name||'—')+'</span></button>';
+  h+='<button class="set-row" data-act="clopen"><span>Connexion Claude</span><span>'+(C.repo&&C.tok?(C.err?esc(C.err):'Connecté'):'Non')+'</span></button>';
   h+='<button class="set-row" data-act="export"><span>Sauvegarder mes données</span><span>fichier</span></button><button class="set-row" data-act="import"><span>Restaurer une sauvegarde</span><span>→</span></button><input type="file" id="impF" accept="application/json,.json" hidden>';
   h+='<button class="set-row danger" data-act="reset"><span>Tout effacer et recommencer</span><span></span></button></div>';
   $('app').innerHTML=h;
@@ -1423,6 +1482,10 @@ document.addEventListener('click',ev=>{
   switch(a){
     case 'closebg':if(ev.target===el)closeSheet();break;
     case 'close':closeSheet();break;
+    case 'clopen':claudeSheet();break;
+    case 'clsave':{C.repo=$('cR').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,'');C.tok=$('cT').value.trim();C.at=0;saveC();
+      fetchClaude(true).then(ok=>{toast(ok?'Claude est connecté':(C.err||'Échec'));if(ok){closeSheet();render();}});break;}
+    case 'cloff':C={repo:'',tok:'',data:null,at:0,err:''};saveC();closeSheet();render();toast('Déconnecté');break;
     /* Onboarding */
     case 'ob-next':obCollect();if(U.ob.step===1&&!U.ob.name){$('oN').focus();toast('Ton prénom d’abord');break;}if(U.ob.step===4){obFinish();break;}U.ob.step++;render();window.scrollTo(0,0);break;
     case 'ob-back':obCollect();U.ob.step--;render();break;
@@ -1538,10 +1601,10 @@ function comeback(){
 
 /* Rafraîchir l'écran toutes les minutes (heure, bloc en cours) */
 setInterval(()=>{if(S&&S.done&&U.tab==='jour'&&!$('sheet').innerHTML)render();},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S&&S.done){comeback();if(!$('sheet').innerHTML)render();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S&&S.done){comeback();fetchClaude();if(!$('sheet').innerHTML)render();}});
 
 if(S&&S.done&&S.sport.active)U.inSession=false;
-render();comeback();
+render();comeback();fetchClaude(true);
 
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
 })();

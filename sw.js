@@ -2,7 +2,7 @@
    Stratégie : network-first sur le HTML (pour recevoir les mises à jour),
    cache-first sur les assets statiques. Les données utilisateur vivent
    dans localStorage, pas ici : vider le cache ne perd jamais tes cycles. */
-const CACHE = 'elyos-v2.6';
+const CACHE = 'elyos-v2.7';
 const ASSETS = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  if (new URL(req.url).origin !== self.location.origin) return; // API GitHub (Claude) : jamais en cache
 
   const isDoc = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
 
